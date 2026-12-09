@@ -311,7 +311,7 @@
 
                             <div class="mb-1">
                                 <label for="imei_number" class="form-label">IMEI Number</label>
-                                <input type="text" class="form-control" name="imei_number" required>
+                                <input type="text" class="form-control" name="imei_number" value="{{ old('imei_number') }}" required>
                             </div>
 
                             <div class="mb-1">
@@ -326,26 +326,57 @@
 
                             <div class="mb-1">
                                 <label for="color" class="form-label">Color</label>
-                                <input type="text" class="form-control" name="color" required>
+                                <input type="text" class="form-control" name="color" value="{{ old('color') }}" required>
                             </div>
 
                             <div class="mb-1">
                                 <label for="storage" class="form-label">Storage</label>
-                                <input type="text" class="form-control" name="storage" required>
+                                <input type="text" class="form-control" name="storage" value="{{ old('storage') }}" required>
                             </div>
                             <div class="mb-1">
                                 <label for="battery_health" class="form-label">Battery Health</label>
-                                <input type="text" class="form-control" name="battery_health">
+                                <input type="text" class="form-control" name="battery_health" value="{{ old('battery_health') }}">
                             </div>
 
                             <div class="mb-1">
                                 <label for="cost_price" class="form-label">Cost Price</label>
-                                <input type="number" class="form-control" name="cost_price" required>
+                                <input type="number" class="form-control" name="cost_price" value="{{ old('cost_price') }}" required>
                             </div>
 
                             <div class="mb-1">
                                 <label for="selling_price" class="form-label">Selling Price</label>
-                                <input type="number" class="form-control" name="selling_price" required>
+                                <input type="number" class="form-control" name="selling_price" value="{{ old('selling_price') }}" required>
+                            </div>
+
+                            {{-- Bought From (Customer/Vendor) --}}
+                            <hr>
+                            <h6 class="text-bold-600 mb-0">Bought From (Customer/Vendor)</h6>
+                            <small class="text-muted d-block mb-1">Optional. If you enter a name, phone, address and at least 1 picture are required.</small>
+
+                            <div class="mb-1">
+                                <label for="seller_name" class="form-label">Customer/Vendor Name</label>
+                                <input type="text" class="form-control" id="seller_name" name="seller_name"
+                                    maxlength="255" value="{{ old('seller_name') }}">
+                            </div>
+
+                            <div class="mb-1">
+                                <label for="seller_phone" class="form-label">Phone Number <span class="text-danger seller-required d-none">*</span></label>
+                                <input type="tel" class="form-control seller-field" id="seller_phone" name="seller_phone"
+                                    maxlength="30" value="{{ old('seller_phone') }}">
+                            </div>
+
+                            <div class="mb-1">
+                                <label for="seller_address" class="form-label">Address <span class="text-danger seller-required d-none">*</span></label>
+                                <textarea class="form-control seller-field" id="seller_address" name="seller_address"
+                                    rows="2" maxlength="500">{{ old('seller_address') }}</textarea>
+                            </div>
+
+                            <div class="mb-1">
+                                <label for="seller_pictures" class="form-label">Pictures (max 4) <span class="text-danger seller-required d-none">*</span></label>
+                                <input type="file" class="form-control seller-field" id="seller_pictures"
+                                    name="seller_pictures[]" accept="image/*" multiple>
+                                <small class="text-danger d-none" id="sellerPicturesError"></small>
+                                <div id="sellerPicturesPreview" class="d-flex flex-wrap mt-1"></div>
                             </div>
                         </div>
                         <div class="form-actions">
@@ -501,6 +532,17 @@
                 @if (session('danger'))
                     <div class="alert alert-danger" id="dangerMessage" style="color: red;">
                         {{ session('danger') }}
+                    </div>
+                @endif
+
+                @if ($errors->any())
+                    <div class="alert alert-danger" id="validationErrors">
+                        <strong>Mobile was not saved:</strong>
+                        <ul class="mb-0">
+                            @foreach ($errors->all() as $error)
+                                <li>{{ $error }}</li>
+                            @endforeach
+                        </ul>
                     </div>
                 @endif
 
@@ -679,6 +721,134 @@
     });
 
         // End Disable Mobile  Button Function
+
+        // Bought From (Customer/Vendor) fields
+        $(document).ready(function() {
+            var MAX_PICTURES = 4;
+            var MAX_DIMENSION = 1600; // px, pictures are resized before upload
+            var compressing = 0;
+            var $name = $('#seller_name');
+            var $phone = $('#seller_phone');
+            var $address = $('#seller_address');
+            var $pictures = $('#seller_pictures');
+            var $picError = $('#sellerPicturesError');
+            var $preview = $('#sellerPicturesPreview');
+
+            // Name filled => phone, address, pictures required.
+            // Any other detail filled => name required.
+            function updateSellerRequired() {
+                var hasName = $.trim($name.val()) !== '';
+                var hasOther = $.trim($phone.val()) !== '' || $.trim($address.val()) !== '' ||
+                    $pictures[0].files.length > 0;
+                $phone.prop('required', hasName);
+                $address.prop('required', hasName);
+                $pictures.prop('required', hasName);
+                $name.prop('required', hasOther);
+                $('.seller-required').toggleClass('d-none', !hasName);
+            }
+
+            function showPictureError(message) {
+                $picError.text(message).toggleClass('d-none', !message);
+            }
+
+            function renderPreview(files) {
+                $preview.empty();
+                $.each(files, function(i, file) {
+                    var url = URL.createObjectURL(file);
+                    $preview.append('<img src="' + url + '" class="mr-1 mb-1 rounded border" ' +
+                        'style="width:70px;height:70px;object-fit:cover;">');
+                });
+            }
+
+            // Resize a picture to keep uploads small (server accepts ~2 MB per request part)
+            function compressImage(file) {
+                return new Promise(function(resolve) {
+                    if (!file.type.match(/^image\/(jpeg|png|webp)$/)) {
+                        resolve(file);
+                        return;
+                    }
+                    var img = new Image();
+                    var url = URL.createObjectURL(file);
+                    img.onload = function() {
+                        URL.revokeObjectURL(url);
+                        var scale = Math.min(1, MAX_DIMENSION / Math.max(img.width, img.height));
+                        var canvas = document.createElement('canvas');
+                        canvas.width = Math.round(img.width * scale);
+                        canvas.height = Math.round(img.height * scale);
+                        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                        canvas.toBlob(function(blob) {
+                            if (!blob || blob.size >= file.size) {
+                                resolve(file);
+                                return;
+                            }
+                            var newName = file.name.replace(/\.[^.]+$/, '') + '.jpg';
+                            resolve(new File([blob], newName, { type: 'image/jpeg' }));
+                        }, 'image/jpeg', 0.8);
+                    };
+                    img.onerror = function() {
+                        URL.revokeObjectURL(url);
+                        resolve(file);
+                    };
+                    img.src = url;
+                });
+            }
+
+            $name.add($phone).add($address).on('input', updateSellerRequired);
+
+            $pictures.on('change', function() {
+                var input = this;
+                var files = Array.prototype.slice.call(input.files);
+                showPictureError('');
+
+                if (files.length > MAX_PICTURES) {
+                    input.value = '';
+                    $preview.empty();
+                    showPictureError('You can select a maximum of ' + MAX_PICTURES + ' pictures.');
+                    updateSellerRequired();
+                    return;
+                }
+
+                renderPreview(files);
+                updateSellerRequired();
+
+                if (!files.length || typeof DataTransfer === 'undefined') {
+                    return;
+                }
+
+                compressing++;
+                Promise.all(files.map(compressImage)).then(function(compressed) {
+                    try {
+                        var dt = new DataTransfer();
+                        compressed.forEach(function(f) { dt.items.add(f); });
+                        input.files = dt.files;
+                    } catch (e) {
+                        // Browser can't replace files: original pictures are uploaded
+                    }
+                    compressing--;
+                    if (compressing === 0) {
+                        showPictureError('');
+                    }
+                });
+            });
+
+            $('#storeMobile').on('submit', function(e) {
+                if ($pictures[0].files.length > MAX_PICTURES || compressing > 0) {
+                    e.preventDefault();
+                    showPictureError(compressing > 0 ?
+                        'Pictures are still being prepared, please click Save again in a moment.' :
+                        'You can select a maximum of ' + MAX_PICTURES + ' pictures.');
+                    $('#storeButton').html('<i class="fa fa-check-square-o"></i> Save').prop('disabled', false);
+                }
+            });
+
+            updateSellerRequired();
+
+            @if ($errors->any() && old('imei_number') !== null)
+                // Re-open the Add Mobile modal so the user can fix the errors
+                $('#exampleModal').modal('show');
+            @endif
+        });
+        // End Bought From (Customer/Vendor) fields
         
         //Disable Mobile Sold Button Function
 

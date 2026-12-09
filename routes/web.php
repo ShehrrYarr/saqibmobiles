@@ -268,6 +268,10 @@ Route::get('/deletemobile', [App\Http\Controllers\MobileController::class, 'dest
 
 Route::get('/restoremobiles', [App\Http\Controllers\RestoreController::class, 'restoreMobiles'])->name('restoremobiles');
 
+// Mobile History
+Route::get('/mobilehistory', [App\Http\Controllers\MobileHistoryController::class, 'index'])->name('mobileHistory');
+Route::get('/mobilehistory/{id}', [App\Http\Controllers\MobileHistoryController::class, 'show'])->name('mobileHistoryShow');
+
 
 
 

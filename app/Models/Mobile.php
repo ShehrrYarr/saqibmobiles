@@ -19,6 +19,10 @@ class Mobile extends Model
 
     ];
 
+    protected $casts = [
+        'seller_pictures' => 'array',
+    ];
+
     public function user()
     {
         return $this->belongsTo(User::class);
@@ -42,6 +46,19 @@ public function group()
 public function mobileName()
 {
     return $this->belongsTo(MobileName::class, 'mobile_name_id');
+}
+
+public function histories()
+{
+    return $this->hasMany(MobileHistory::class);
+}
+
+public function displayName()
+{
+    if ($this->mobile_name_id && $this->mobileName) {
+        return $this->mobileName->name;
+    }
+    return $this->mobile_name ?: 'N/A';
 }
 
 }

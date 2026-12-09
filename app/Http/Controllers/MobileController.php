@@ -15,6 +15,7 @@ use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\MobilesExport;
 use App\Exports\SoldMobilesExport;
 use App\Models\Restore;
+use App\Models\MobileHistory;
 use Illuminate\Support\Facades\DB;
 
 
@@ -137,6 +138,25 @@ class MobileController extends Controller
         'selling_price'  => 'required|numeric',
     ]);
 
+    // Customer/vendor the mobile was bought from: all optional, but once a
+    // name is given, phone, address and at least 1 picture are required.
+    $sellerData = $request->validate([
+        'seller_name'       => 'nullable|string|max:255|required_with:seller_phone,seller_address,seller_pictures',
+        'seller_phone'      => 'nullable|string|max:30|required_with:seller_name',
+        'seller_address'    => 'nullable|string|max:500|required_with:seller_name',
+        'seller_pictures'   => 'nullable|array|max:4|required_with:seller_name',
+        'seller_pictures.*' => 'image|mimes:jpeg,jpg,png,webp|max:5120',
+    ], [
+        'seller_name.required_with'     => 'Customer/Vendor Name is required when other customer/vendor details are filled.',
+        'seller_phone.required_with'    => 'Phone Number is required when Customer/Vendor Name is filled.',
+        'seller_address.required_with'  => 'Address is required when Customer/Vendor Name is filled.',
+        'seller_pictures.required_with' => 'At least 1 picture is required when Customer/Vendor Name is filled.',
+        'seller_pictures.max'           => 'You can upload a maximum of 4 pictures.',
+        'seller_pictures.*.image'       => 'Each picture must be an image (jpg, png or webp).',
+        'seller_pictures.*.mimes'       => 'Each picture must be an image (jpg, png or webp).',
+        'seller_pictures.*.max'         => 'Each picture must be 5 MB or smaller.',
+    ]);
+
     // Create a new mobile record
     $mobile = new Mobile($validatedData);
     $mobile->user()->associate(auth()->user());
@@ -147,8 +167,22 @@ class MobileController extends Controller
     $mobile->group_id = $request->group_id;
     $mobile->mobile_name_id = $request->mobile_name_id;
     $mobile->availability = 'Available';
+    $mobile->seller_name = $sellerData['seller_name'] ?? null;
+    $mobile->seller_phone = $mobile->seller_name ? ($sellerData['seller_phone'] ?? null) : null;
+    $mobile->seller_address = $mobile->seller_name ? ($sellerData['seller_address'] ?? null) : null;
 
     $mobile->save();
+
+    if ($mobile->seller_name && $request->hasFile('seller_pictures')) {
+        $paths = [];
+        foreach ($request->file('seller_pictures') as $picture) {
+            $paths[] = $picture->store('sellers/' . $mobile->id, 'public');
+        }
+        $mobile->seller_pictures = $paths;
+        $mobile->save();
+    }
+
+    MobileHistory::record($mobile, 'added');
 
     // Return a response indicating successful mobile creation
     return redirect()->back()->with('success', 'Mobile created successfully.');
@@ -202,11 +236,8 @@ class MobileController extends Controller
     public function sellMobile(Request $request)
 {
     $data = Mobile::findOrFail($request->id);
+    $wasSold = $data->availability === 'Sold';
 
-    
-    
-   
-   
     $data->selling_price = $request->input('selling_price');
     $data->availability = $request->input('availability');
     $data->customer_name = $request->input('customer_name');
@@ -214,9 +245,9 @@ class MobileController extends Controller
     
     $data->is_approve = $request->input('is_approve');
 
-
-
     $data->save();
+
+    $this->recordSaleIfNew($data, $wasSold);
 
     return redirect()->back()->with('success', 'Mobile Sold successfully.');
 }
@@ -226,6 +257,7 @@ public function updateMobile(Request $request)
 
     // Check if the authenticated user ID is 2
     if (auth()->user()->id === 6) {
+        $wasSold = $data->availability === 'Sold';
         // Update publication data
         $data->mobile_name = $request->input('mobile_name');
         $data->imei_number = $request->input('imei_number');
@@ -241,6 +273,8 @@ public function updateMobile(Request $request)
         $data->is_approve = $request->input('is_approve');
 
         $data->save();
+
+        $this->recordSaleIfNew($data, $wasSold);
 
         return redirect()->back()->with('success', 'Mobile updated successfully.');
     } else {
@@ -269,6 +303,10 @@ public function restoreMobile(Request $request)
     $restoreMobile->restore_by = auth()->user()->name;
     $restoreMobile->save();
 
+    $previousCustomer = $data->customer_name;
+    $oldCostPrice = $data->cost_price;
+    $oldSellingPrice = $data->selling_price;
+
         // dd($request);
         $data->cost_price = $request->input('cost_price');
         $data->selling_price = $request->input('selling_price');
@@ -277,6 +315,12 @@ public function restoreMobile(Request $request)
         $data->battery_health = $request->input('battery_health');
         $data->is_approve = 'Not_Approved';
         $data->save();
+
+        MobileHistory::record($data, 'restored', [
+            'customer_name'     => $previousCustomer,
+            'old_cost_price'    => $oldCostPrice,
+            'old_selling_price' => $oldSellingPrice,
+        ]);
 
         return redirect()->back()->with('success', 'Mobile Restored successfully.');
 
@@ -291,11 +335,7 @@ public function restoreMobile(Request $request)
     return redirect()->back()->with('danger', 'Please Select a Different Option');
     }
 
-    $data->cost_price = $request->input('cost_price');
-    $data->selling_price = $request->input('selling_price');
-    $data->availability = $request->input('availability');
-    $data->battery_health = $request->input('battery_health');
-    $data->save();
+    $this->restorePending($data, $request);
     return redirect()->back()->with('success', 'Mobile Restored successfully.');
 }
 
@@ -308,11 +348,7 @@ public function receivedPendingRestore(Request $request)
     return redirect()->back()->with('danger', 'Please Select a Different Option');
     }
 
-    $data->cost_price = $request->input('cost_price');
-    $data->selling_price = $request->input('selling_price');
-    $data->availability = $request->input('availability');
-    $data->battery_health = $request->input('battery_health');
-    $data->save();
+    $this->restorePending($data, $request);
     return redirect()->back()->with('success', 'Mobile Restored successfully.');
 }
 
@@ -726,6 +762,8 @@ public function bulkStore(Request $request)
         $newMobile->is_approve = 'Not_Approved';
         $newMobile->availability = 'Available';
         $newMobile->save();
+
+        MobileHistory::record($newMobile, 'added');
     }
 
     return redirect()->back()->with('success', 'All mobiles saved successfully!');
@@ -756,5 +794,45 @@ public function approveBulk(Request $request)
 
 
 
+
+
+/**
+ * Log a "sold" history entry when a mobile has just become Sold
+ * (not when an already-sold mobile is edited or approved).
+ */
+private function recordSaleIfNew(Mobile $mobile, $wasSold)
+{
+    if (!$wasSold && $mobile->availability === 'Sold') {
+        MobileHistory::record($mobile, 'sold', [
+            'customer_name' => $mobile->customer_name,
+        ]);
+    }
+}
+
+/**
+ * Move a Pending mobile to another status, logging it as sold or restored.
+ */
+private function restorePending(Mobile $data, Request $request)
+{
+    $previousCustomer = $data->customer_name;
+    $oldCostPrice = $data->cost_price;
+    $oldSellingPrice = $data->selling_price;
+
+    $data->cost_price = $request->input('cost_price');
+    $data->selling_price = $request->input('selling_price');
+    $data->availability = $request->input('availability');
+    $data->battery_health = $request->input('battery_health');
+    $data->save();
+
+    if ($data->availability === 'Sold') {
+        $this->recordSaleIfNew($data, false);
+    } else {
+        MobileHistory::record($data, 'restored', [
+            'customer_name'     => $previousCustomer,
+            'old_cost_price'    => $oldCostPrice,
+            'old_selling_price' => $oldSellingPrice,
+        ]);
+    }
+}
 
 }

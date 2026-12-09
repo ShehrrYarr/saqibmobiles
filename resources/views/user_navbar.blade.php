@@ -125,6 +125,8 @@
                         </li>
                         <li class="@if(\Request::is('soldinventory')) active @endif"><a class="menu-item" href="/soldinventory" data-i18n="4 columns">Sold Inventory</a>
                         </li>
+                        <li class="@if(\Request::is('mobilehistory*')) active @endif"><a class="menu-item" href="{{ route('mobileHistory') }}" data-i18n="4 columns">Mobile History</a>
+                        </li>
                         <li class="@if (\Request::is('pendinginventory')) active @endif"><a class="menu-item"
                                 href="/pendinginventory" data-i18n="5 columns">Pending Inventory</a>
                         </li>
