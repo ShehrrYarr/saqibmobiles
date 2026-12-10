@@ -271,6 +271,8 @@ Route::get('/restoremobiles', [App\Http\Controllers\RestoreController::class, 'r
 // Mobile History
 Route::get('/mobilehistory', [App\Http\Controllers\MobileHistoryController::class, 'index'])->name('mobileHistory');
 Route::get('/mobilehistory/{id}', [App\Http\Controllers\MobileHistoryController::class, 'show'])->name('mobileHistoryShow');
+Route::get('/mobilehistory/{id}/picture/{index}', [App\Http\Controllers\MobileHistoryController::class, 'picture'])
+    ->whereNumber('index')->name('mobileHistoryPicture');
 
 
 

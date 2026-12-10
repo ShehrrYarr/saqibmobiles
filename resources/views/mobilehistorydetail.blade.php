@@ -64,8 +64,9 @@
                                     @if (!empty($mobile->seller_pictures))
                                         <div class="mh-pictures d-flex flex-wrap">
                                             @foreach ($mobile->seller_pictures as $picture)
-                                                <a href="{{ asset('storage/' . $picture) }}" target="_blank" class="mr-1 mb-1">
-                                                    <img src="{{ asset('storage/' . $picture) }}" class="rounded border" alt="Picture {{ $loop->iteration }}">
+                                                @php($pictureUrl = route('mobileHistoryPicture', [$mobile->id, $loop->index]))
+                                                <a href="{{ $pictureUrl }}" target="_blank" class="mr-1 mb-1">
+                                                    <img src="{{ $pictureUrl }}" class="rounded border" alt="Picture {{ $loop->iteration }}">
                                                 </a>
                                             @endforeach
                                         </div>
