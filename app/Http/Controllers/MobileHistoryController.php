@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Mobile;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use App\Support\FeatureLock;
 
 class MobileHistoryController extends Controller
 {
@@ -18,6 +19,10 @@ class MobileHistoryController extends Controller
      */
     public function index(Request $request)
     {
+        if (FeatureLock::sellerFeaturesLocked()) {
+            return view('mobilehistorylocked');
+        }
+
         $search = trim((string) $request->input('search'));
 
         $query = Mobile::with('mobileName', 'user', 'original_owner')
@@ -48,6 +53,10 @@ class MobileHistoryController extends Controller
      */
     public function show($id)
     {
+        if (FeatureLock::sellerFeaturesLocked()) {
+            return view('mobilehistorylocked');
+        }
+
         $mobile = Mobile::with('mobileName', 'company', 'group', 'user', 'original_owner')->findOrFail($id);
 
         $histories = $mobile->histories()
@@ -66,6 +75,8 @@ class MobileHistoryController extends Controller
      */
     public function picture($id, $index)
     {
+        abort_if(FeatureLock::sellerFeaturesLocked(), 403, FeatureLock::MESSAGE);
+
         $mobile = Mobile::findOrFail($id);
         $pictures = $mobile->seller_pictures ?? [];
         $disk = Storage::disk('public');

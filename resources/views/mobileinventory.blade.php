@@ -535,6 +535,12 @@
                     </div>
                 @endif
 
+                @include('partials.maintenance_overlay', [
+                    'id' => 'sellerMaintenanceOverlay',
+                    'dismissible' => true,
+                    'visible' => session('feature_locked', false),
+                ])
+
                 @if ($errors->any())
                     <div class="alert alert-danger" id="validationErrors">
                         <strong>Mobile was not saved:</strong>
@@ -841,7 +847,34 @@
                 }
             });
 
+            // Purchase details are under maintenance: saving with any of them shows the overlay
+            var SELLER_LOCKED = @json(\App\Support\FeatureLock::sellerFeaturesLocked());
+
+            function hasSellerDetails() {
+                return $.trim($name.val()) !== '' || $.trim($phone.val()) !== '' ||
+                    $.trim($address.val()) !== '' || $pictures[0].files.length > 0;
+            }
+
+            function blockIfLocked(e) {
+                if (SELLER_LOCKED && hasSellerDetails()) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    $('#storeButton').html('<i class="fa fa-check-square-o"></i> Save').prop('disabled', false);
+                    $('#sellerMaintenanceOverlay').addClass('show');
+                    return false;
+                }
+            }
+
+            // Click runs before the browser's required-field checks, so the overlay
+            // shows even when only the name is filled in.
+            $('#storeButton').on('click', blockIfLocked);
+            $('#storeMobile').on('submit', blockIfLocked);
+
             updateSellerRequired();
+
+            @if (session('feature_locked'))
+                $('#exampleModal').modal('show');
+            @endif
 
             @if ($errors->any() && old('imei_number') !== null)
                 // Re-open the Add Mobile modal so the user can fix the errors

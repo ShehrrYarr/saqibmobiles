@@ -16,6 +16,7 @@ use App\Exports\MobilesExport;
 use App\Exports\SoldMobilesExport;
 use App\Models\Restore;
 use App\Models\MobileHistory;
+use App\Support\FeatureLock;
 use Illuminate\Support\Facades\DB;
 
 
@@ -137,6 +138,16 @@ class MobileController extends Controller
         'cost_price'     => 'required|numeric',
         'selling_price'  => 'required|numeric',
     ]);
+
+    // Purchase (customer/vendor) details are under maintenance: refuse to save
+    // the mobile with them, so nothing is stored while the feature is locked.
+    if (FeatureLock::sellerFeaturesLocked() && (
+        $request->filled('seller_name') || $request->filled('seller_phone') ||
+        $request->filled('seller_address') || $request->hasFile('seller_pictures'))) {
+        return redirect()->back()
+            ->withInput($request->except('seller_pictures'))
+            ->with('feature_locked', true);
+    }
 
     // Customer/vendor the mobile was bought from: all optional, but once a
     // name is given, phone, address and at least 1 picture are required.
